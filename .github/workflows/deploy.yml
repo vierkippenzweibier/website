@@ -4,9 +4,13 @@ on:
   push:
     branches: [main]
   schedule:
-    # Mittwochnacht kurz nach dem Release. Folgen gehen um 23:45 Uhr deutscher Zeit raus,
-    # der Lauf startet um 23:05 UTC = 00:05 Uhr (Winterzeit) bzw. 01:05 Uhr (Sommerzeit).
-    - cron: '5 23 * * 3'
+    # Mittwochabend: GitHub startet geplante Läufe oft Stunden zu spät (im Dezember 2026 zwischen 4 und 12 Uhr morgens).
+    # Darum starten wir früh und warten im Lauf selbst bis kurz nach dem Release um 23:45 Uhr.
+    # Kommt ein Start zu spät, wird sofort gebaut. Mehrere Termine, falls einer ausfällt.
+    - cron: '23 18 * * 3'
+    - cron: '41 20 * * 3'
+    - cron: '53 22 * * 3'
+    - cron: '37 1 * * 4'
     # Sicherheitshalber jeden Morgen
     - cron: '0 5 * * *'
   workflow_dispatch:
@@ -23,12 +27,21 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
+      - name: Mittwochs bis kurz nach dem Release warten
+        if: github.event_name == 'schedule'
+        run: |
+          export TZ=Europe/Berlin
+          jetzt=$(date +%s); ziel=$(date -d 'today 23:47' +%s); rest=$((ziel - jetzt))
+          if [ "$(date +%u)" = 3 ] && [ "$(date +%H)" -ge 18 ] && [ "$rest" -gt 0 ]; then
+            echo "Warte $((rest / 60)) Minuten bis 23:47 Uhr"; sleep "$rest"
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: node build.mjs
         env:
           SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}

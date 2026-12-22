@@ -22,24 +22,45 @@ export default {
   links: {
     spotify: 'https://open.spotify.com/show/7zLEk5j2OvZNmY3BaYjprm',
     apple: 'https://podcasts.apple.com/de/podcast/id1872063614',
+    youtube: 'https://www.youtube.com/@vierkippenzweibier',
     instagram: 'https://www.instagram.com/vierkippenzweibier/',
     tiktok: 'https://www.tiktok.com/@vier.kippen.zwei.bier',
   },
 
-  // Pressetext unter "Über uns". Jeder Eintrag ist ein Absatz.
+  // Text unter "Über uns". Jeder Eintrag ist ein Absatz.
   about: [
-    'Montags hat die Venus Bar in Karlsruhe geschlossen. Dann gehört der Tresen zwei Mikrofonen: Till und Fritz nehmen hier jede Woche VIER KIPPEN ZWEI BIER auf, einen Podcast über Rap, Clubkultur, Fußball und alles, was zwischen zwei Bier so auf den Tisch kommt.',
-    'Die beiden kommen aus derselben Szene, nur von verschiedenen Seiten. Till stand als Rapper Schote selbst auf der Bühne und betreibt die Venus Bar. Fritz legt seit 2010 als eine Hälfte des DJ-Duos Pneumatix auf, ist Düsseldorfer in Karlsruhe und hält der Fortuna die Treue. Einig sind sich die beiden dabei längst nicht immer.',
-    'Ein Drehbuch gibt es nicht, ein festes Gerüst schon. In „Die dreisten Drei“ kommen jede Woche drei steile Thesen auf den Tisch, in der „Letzten Runde“ geht es um Fragen der Hörerinnen und Hörer. Dazu die Spieltage von KSC und Fortuna, neue Musik und das, was online gerade hochkocht. Wer aus Karlsruhe kommt, erkennt manches wieder. Kennen muss man die Stadt dafür nicht.',
-    'Neue Folgen erscheinen in der Nacht auf Donnerstag, um Mitternacht, auf Spotify, Apple Podcasts und hier auf der Seite.',
+    'Montags hat die Venus Bar in Karlsruhe geschlossen. Dann stehen zwei Mikros auf dem Sprungkasten, und Till und Fritz nehmen VIER KIPPEN ZWEI BIER auf. Ein Podcast über Rap, Clubkultur, Fußball und alles, was zwischen zwei Bier so hochkommt.',
+    'Die beiden kommen aus derselben Szene, nur von verschiedenen Seiten. Till stand als Rapper Schote selbst auf der Bühne und betreibt die Venus Bar. Fritz legt seit 2010 als eine Hälfte des DJ-Duos Pneumatix auf, ist Düsseldorfer in Karlsruhe und hält der Fortuna die Treue. Einig sind sich die beiden längst nicht immer.',
+    'Ein Drehbuch gibt es nicht. Wer aus Karlsruhe kommt, erkennt manches wieder. Kennen muss man die Stadt dafür nicht.',
   ],
 
-  // Feste Rubriken unter "Über uns", groß nummeriert.
+  // Feste Rubriken, auf der Startseite als Bretter vom Sprungkasten.
+  // "key" gehört zur Kapitel-Erkennung in build.mjs, daraus kommt auch die Zahl rechts.
   rubriken: [
-    { name: 'Die dreisten Drei', text: 'Drei steile Thesen, jede in einem Satz. Danach wird gestritten.' },
-    { name: '1UP', text: 'Die Unpopular Opinion der Woche. Eine Meinung, mit der man sich eher keine Freunde macht.' },
-    { name: 'Letzte Runde', text: 'Eure Fragen aus den Instagram-Stories, beantwortet zum Schluss jeder Folge.' },
+    { key: 'letzte-runde', name: 'Letzte Runde', text: 'Eure Fragen aus den Insta-Stories. Kommt immer zum Schluss.' },
+    { key: 'dreiste-drei', name: 'Die dreisten Drei', text: 'Drei steile Thesen, jede in einem Satz. Danach wird gestritten.' },
+    { key: 'quickfire', name: 'Quickfire', text: 'Entweder, oder. Nachdenken gilt nicht.' },
+    { key: 'flach-macht-krach', name: 'Flach macht Krach', text: 'Flach fragt, wir müssen ran.' },
+    { key: '1up', name: '1UP', text: 'Unpopular Opinion. Macht einem eher keine Freunde.' },
   ],
+
+  // Filter auf der Seite "Alle Folgen". Reihenfolge wie hier.
+  filter: [
+    { key: 'letzte-runde', name: 'Letzte Runde' },
+    { key: 'fussball', name: 'KSC & Fortuna' },
+    { key: 'dreiste-drei', name: 'Die dreisten Drei' },
+    { key: 'quickfire', name: 'Quickfire' },
+    { key: 'kurioses', name: 'Kurioses' },
+    { key: 'flach-macht-krach', name: 'Flach macht Krach' },
+    { key: '1up', name: '1UP' },
+  ],
+
+  // Kontakt neben den Fragen.
+  contact: {
+    text: 'Deine ist nicht dabei? Schreib uns. Wenn sie gut ist, landet sie in der Letzten Runde.',
+    dm: 'https://ig.me/m/vierkippenzweibier',
+    mail: 'vierkippenzweibier@web.de',
+  },
 
   // Häufige Fragen ganz unten. Antworten dürfen Links enthalten (<a href="...">...</a>).
   faq: [
@@ -53,7 +74,7 @@ export default {
     },
     {
       q: 'Was ist eine 1UP? Und was sind die dreisten Drei?',
-      a: '1UP ist unsere Unpopular Opinion: eine Meinung, mit der man sich eher keine Freunde macht. Der Name ist eine Verbeugung vor der Graffiti- und HipHop-Kultur. Bei den dreisten Drei kommen jede Woche drei steile Thesen auf den Tisch, jede in einem Satz, zum Beispiel „Der Videobeweis hat den Fußball kaputt gemacht“. Danach wird gestritten.',
+      a: '1UP ist unsere Unpopular Opinion: eine Meinung, mit der man sich eher keine Freunde macht. Der Name ist eine Verbeugung vor der Graffiti- und HipHop-Kultur. Bei den dreisten Drei kommen drei steile Thesen auf den Tisch, jede in einem Satz, zum Beispiel „Der Videobeweis hat den Fußball kaputt gemacht“. Danach wird gestritten.',
     },
     {
       q: 'Wann kommen die neuen Folgen?',
@@ -61,7 +82,7 @@ export default {
     },
     {
       q: 'Wo kann ich die neuen Folgen hören?',
-      a: 'Auf <a href="https://open.spotify.com/show/7zLEk5j2OvZNmY3BaYjprm">Spotify</a>, <a href="https://podcasts.apple.com/de/podcast/id1872063614">Apple Podcasts</a> und in so gut wie jeder anderen Podcast-App, einfach nach VIER KIPPEN ZWEI BIER suchen. Oder direkt hier oben im Player. Ausschnitte gibt es auf <a href="https://www.instagram.com/vierkippenzweibier/">Instagram</a> und <a href="https://www.tiktok.com/@vier.kippen.zwei.bier">TikTok</a>.',
+      a: 'Auf <a href="https://open.spotify.com/show/7zLEk5j2OvZNmY3BaYjprm">Spotify</a>, <a href="https://podcasts.apple.com/de/podcast/id1872063614">Apple Podcasts</a> und in so gut wie jeder anderen Podcast-App, einfach nach VIER KIPPEN ZWEI BIER suchen. Oder direkt hier auf der Seite. Ausschnitte gibt es auf <a href="https://www.instagram.com/vierkippenzweibier/">Instagram</a> und <a href="https://www.tiktok.com/@vier.kippen.zwei.bier">TikTok</a>.',
     },
     {
       q: 'Wie kann man die Jungs erreichen?',
@@ -69,18 +90,10 @@ export default {
     },
   ],
 
-  // Kurzprofile unter dem Text. Aktuell aus, weil der Pressetext beide vorstellt.
-  // Zum Einschalten die Zeilen wieder in die eckigen Klammern von "hosts" setzen.
-  hosts: [],
-  hostsOff: [
-    { name: 'FRITZ', text: 'DJ, seit 2010 als Pneumatix unterwegs. Düsseldorfer in Karlsruhe, Fortuna im Herzen.' },
-    { name: 'TILL', text: 'Rapper, als Schote am Mikro. Macht die Venus Bar.' },
-  ],
-
   // Foto in assets/ ablegen und hier den Dateinamen eintragen.
   photo: 'assets/venus.jpg',
   ogImage: 'assets/og.jpg', // Vorschaubild beim Teilen (1200 × 630)
-  photoAlt: 'Fritz und Till an der Theke der Venus Bar in Karlsruhe',
+  photoAlt: 'Fritz lehnt mit zwei Bier am Sprungkasten, Till sitzt mit vier Kippen in den Händen obendrauf',
 
   // Wie viele ältere Folgen unter der neuesten stehen.
   episodesOnStart: 8,
@@ -98,7 +111,7 @@ export default {
       authorUrl: 'https://bnn.de/autor/judith-midinet-horst',
       photographer: 'Rake Hora',
       image: 'assets/presse-bnn.jpg',
-      imageAlt: 'Fritz und Till an der Theke der Venus Bar, auf dem Tresen steht ein Aufsteller mit dem Podcast-Cover',
+      imageAlt: 'Fritz und Till am Sprungkasten in der Venus Bar, dazwischen ein Aufsteller mit dem Podcast-Cover',
     },
   ],
   footer: 'Montags. Venus Bar. Ihr wisst Bescheid.',

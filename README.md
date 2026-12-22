@@ -19,10 +19,12 @@ Alles direkt hier auf github.com, Datei anklicken, Stift-Symbol, ändern, „Com
 
 | Was | Wo |
 |---|---|
-| Claim, Links, Texte über Fritz und Till | `site.config.mjs` |
+| Claim, Links, Texte über Fritz und Till, Rubriken, Filter, Kontakt | `site.config.mjs` |
 | Foto | `assets/venus.jpg` ersetzen (Querformat, mindestens 1280 px breit) |
 | Impressum, Datenschutz | `pages/impressum.html`, `pages/datenschutz.html` |
 | Farben und Abstände | `src/style.css` (oben bei `:root`) |
+| Aufbau der Seiten (HTML) | `templates.mjs` |
+| Player, Suche, Strichliste, Countdown | `src/app.js` |
 
 Nach dem Speichern ist die Änderung nach ca. 1 Minute live.
 
@@ -33,3 +35,15 @@ npm install
 node build.mjs          # holt den echten Feed
 npx serve dist          # Vorschau
 ```
+
+Ohne Netz, mit gespeichertem Feed und Covern:
+
+```
+FEED_FILE=feed.xml COVER_DIR=cover-ordner node build.mjs
+```
+
+## Gut zu wissen
+
+- **Rubriken** (Letzte Runde, Die dreisten Drei, ...) erkennt der Bau an den Kapitelnamen. Neue Rubrik: Muster in `build.mjs` bei `RUBRIK` ergänzen, Name in `site.config.mjs`.
+- **Suche und Player** lesen `folgen.json`, die beim Bauen aus dem Feed entsteht.
+- **Geteilte Stellen** sehen so aus: `/folge/47/#t=367` (Sekunden).

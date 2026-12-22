@@ -1,13 +1,15 @@
 // Baut die Seite nach dist/. Folgen kommen aus dem Podigee-Feed.
-// Lokal testen ohne Netz: FEED_FILE=test/sample-feed.xml node build.mjs
+// Lokal testen ohne Netz: FEED_FILE=feed.xml COVER_DIR=ordner node build.mjs (Cover als <Nummer>.jpg/.webp)
 import { readFile, writeFile, mkdir, cp, rm, access } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import sharp from 'sharp';
 import config from './site.config.mjs';
+import { layout, home, episodePage, archivePage, notFound, slug, site } from './templates.mjs';
 
 const OUT = 'dist';
 // Versionsnummer aus dem Dateiinhalt, damit Browser neue CSS/JS sofort laden.
 const ver = async (f) => createHash('sha1').update(await readFile(f)).digest('hex').slice(0, 8);
-const V = { css: await ver('src/style.css'), js: await ver('src/player.js'), cd: await ver('src/countdown.js'), mo: await ver('src/motion.js') };
+const V = { css: await ver('src/style.css'), js: await ver('src/app.js') };
 const exists = (p) => access(p).then(() => true, () => false);
 
 // ---------- Feed lesen ----------
@@ -21,6 +23,7 @@ async function loadFeed() {
 const decode = (s = '') => s
   .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, '$1')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+  .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
   .replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n))
   .replace(/&amp;/g, '&').trim();
 
@@ -49,6 +52,9 @@ function splitTitle(title, epNo) {
   return { no: epNo || '', hook: t, things: '' };
 }
 
+// Alte Folgen haben nur Platzhalter als Untertitel („Episode 12 von Vier Kippen Zwei Bier“). Die zeigen wir nicht.
+const realSubtitle = (t) => (/^(Episode \d+\s*von|Die (erste|zweite) Folge von)/i.test(t) ? '' : t.replace(/^#\d+\s*[–-]\s*[^–]+[–-]\s*/, '').replace(/\s+/g, ' '));
+
 function parse(xml) {
   const items = xml.split(/<item[\s>]/).slice(1).map((chunk) => chunk.split('</item>')[0]);
   return items.map((it) => {
@@ -63,7 +69,7 @@ function parse(xml) {
     return {
       title,
       ...t,
-      subtitle: tag(it, 'itunes:subtitle'),
+      subtitle: realSubtitle(tag(it, 'itunes:subtitle')),
       date: new Date(tag(it, 'pubDate')),
       audio: attr(it, 'enclosure', 'url'),
       duration: toSeconds(tag(it, 'itunes:duration')),
@@ -75,75 +81,9 @@ function parse(xml) {
   }).filter((e) => e.audio).sort((a, b) => b.date - a.date);
 }
 
-// ---------- HTML ----------
-const esc = (s = '') => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const date = (d) => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
-const clock = (s) => [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':');
-const mins = (s) => `${Math.round(s / 60)} Min`;
-
-function layout({ title, description, body, path = '', stage = '', ogImage = '' }) {
-  const url = `https://${config.domain}/${path}`;
-  return `<!doctype html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)}</title>
-<meta name="description" content="${esc(description)}">
-<link rel="canonical" href="${url}">
-<meta property="og:title" content="${esc(title)}">
-<meta property="og:description" content="${esc(description)}">
-<meta property="og:url" content="${url}">
-<meta property="og:type" content="website">
-${ogImage ? `<meta property="og:image" content="https://${config.domain}/${ogImage}">
-<meta name="twitter:card" content="summary">` : config.ogImage ? `<meta property="og:image" content="https://${config.domain}/${config.ogImage}">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="VIER KIPPEN ZWEI BIER – Podcast-Cover">
-<meta name="twitter:card" content="summary_large_image">` : hasPhoto ? `<meta property="og:image" content="https://${config.domain}/${config.photo}">` : ''}
-<meta name="theme-color" content="#eaeff1">
-<link rel="icon" href="/favicon.ico" sizes="any">
-<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/favicon-32.png">
-<link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
-<meta property="og:site_name" content="VIER KIPPEN ZWEI BIER">
-<meta property="og:locale" content="de_DE">
-<link rel="alternate" type="application/rss+xml" title="VIER KIPPEN ZWEI BIER" href="${config.feed}">
-<link rel="stylesheet" href="/style.css?v=${V.css}">
-<script>document.documentElement.classList.add('js')</script>
-</head>
-<body>
-<div class="topbar" role="status"><div class="wrap"><span data-countdown>${esc(config.release)}</span></div></div>
-${stage ? '<div class="buehne">' : ''}<header class="head wrap">
-<a class="logo" href="/">VIER KIPPEN ZWEI BIER</a>
-<nav aria-label="Hauptmenü"><ul class="nav">
-<li><a href="/">Podcast</a></li>
-<li><a href="/#folge">Folgen</a></li>
-<li><a href="/#wir">Über uns</a></li>
-<li><a href="mailto:vierkippenzweibier@web.de">Kontakt</a></li>
-</ul></nav>
-</header>
-${stage ? `${stage}\n</div>` : ''}
-${body}
-<footer class="site-foot"><div class="wrap">
-<div class="foot">
-<span class="foot-say">${esc(config.footer)}</span>
-<nav class="foot-soc" aria-label="Hören und folgen"><a href="${config.links.spotify}">Spotify</a><a href="${config.links.apple}">Apple Podcasts</a><a href="${config.links.instagram}">Instagram</a><a href="${config.links.tiktok}">TikTok</a></nav>
-<nav class="foot-legal" aria-label="Rechtliches"><a href="/impressum/">Impressum</a><a href="/datenschutz/">Datenschutz</a></nav>
-</div>
-</div>
-<div class="wordmark" aria-hidden="true"><span>VIER KIPPEN ZWEI BIER</span></div>
-</footer>
-<script src="/countdown.js?v=${V.cd}" defer></script>
-<script src="/motion.js?v=${V.mo}" defer></script>
-</body>
-</html>
-`;
-}
-
 // Sagt Google: Diese Domain, Spotify, Apple, Instagram und TikTok sind alle derselbe Podcast.
 // Hilft, dass bei der Suche nach dem Namen die eigene Seite oben steht.
 function brandData(eps) {
-  const site = `https://${config.domain}/`;
   const L = config.links;
   return {
     '@context': 'https://schema.org',
@@ -159,7 +99,7 @@ function brandData(eps) {
         ...(hasPhoto ? { image: `${site}${config.photo}` } : {}),
         webFeed: config.feed,
         author: (config.people || []).map((name) => ({ '@type': 'Person', name })),
-        sameAs: [L.spotify, L.apple, L.instagram, L.tiktok, ...(config.sameAs || [])].filter(Boolean),
+        sameAs: [L.spotify, L.apple, L.youtube, L.instagram, L.tiktok, ...(config.sameAs || [])].filter(Boolean),
         numberOfEpisodes: eps.length,
       },
     ],
@@ -205,324 +145,57 @@ async function addSpotifyLinks(eps) {
 let hasPhoto = false;
 const photoSizes = [];
 
-function home(eps) {
-  const latest = eps[0];
-  const list = eps.slice(0, config.episodesOnStart + 1);
-  const L = config.links;
-  const photo = hasPhoto
-    ? `<img src="/${esc(config.photo)}" srcset="${photoSizes.map((s) => `/${esc(s.file)} ${s.w}w`).join(', ')}" sizes="(max-width: 760px) 100vw, min(100vw, 1280px)" alt="${esc(config.photoAlt)}" width="1708" height="1281" fetchpriority="high">`
-    : `<div class="ph" role="img" aria-label="${esc(config.photoAlt)}">[ Foto folgt ]</div>`;
+// Rubriken erkennen wir an den Kapitelnamen. Schlüssel wie in site.config.mjs (rubriken, filter).
+const RUBRIK = [
+  ['letzte-runde', /^(LR\s?\d|letzte runde)/i],
+  ['dreiste-drei', /dreisten drei/i],
+  ['1up', /^1UP/i],
+  ['quickfire', /quickfire/i],
+  ['flach-macht-krach', /^(flach macht krach|fmk)/i],
+  ['kurioses', /^kuriosit/i],
+  ['fussball', /ksc|f95|fortuna/i],
+];
+const rubrik = (t) => (RUBRIK.find(([, re]) => re.test(t)) || [''])[0];
 
-  const chapterItems = (e) => e.chapters.map((c) => `<li><button type="button" data-seek="${c.start}"><span class="t">${clock(c.start)}</span><span class="ct">${esc(c.title)}</span></button></li>`).join('\n');
-  const eyebrow = (e, i) => `${i === 0 ? 'Neue Folge' : 'Folge'} · #${e.no} · ${date(e.date)}`;
-  const cover = latest.coverFile;
-
-  // Alles, was der Player beim Wechsel der Folge oben anzeigt.
-  const data = list.map((e, i) => ({
-    audio: e.audio, duration: e.duration, no: e.no, label: `#${e.no} ${e.hook}`,
-    eyebrow: eyebrow(e, i), hook: e.hook, subtitle: e.subtitle,
-    cover: e.coverFile ? `/${e.coverFile}` : '', coverAlt: `Cover von Folge #${e.no}`,
-    spotify: e.spotify || L.spotify,
-    chapters: e.chapters.map((c) => ({ start: c.start, t: clock(c.start), title: c.title })),
-  }));
-
-  return layout({
-    title: config.metaTitle,
-    description: config.metaDescription,
-    stage: `<section class="hero" aria-label="Willkommen">
-<ul class="listen wrap" aria-label="Hier hören und folgen">
-<li><a class="btn" href="${L.spotify}"><small>Hören auf</small><span>Spotify</span></a></li>
-<li><a class="btn" href="${L.apple}"><small>Hören auf</small><span>Apple Podcasts</span></a></li>
-<li class="soc"><a class="btn" href="${L.instagram}"><small>Folgen auf</small><span>Instagram</span></a></li>
-<li class="soc"><a class="btn" href="${L.tiktok}"><small>Folgen auf</small><span>TikTok</span></a></li>
-</ul>
-<div class="stage">
-<figure class="photo">${photo}</figure>
-<a class="newcta" href="#folge" data-play="0"><span class="newcta-t"><small>Neue Folge · #${esc(latest.no)}</small><span>${esc(latest.hook)}</span></span><span class="newcta-i" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg></span></a>
-<p class="claim">${esc(config.claim)}</p>
-</div>
-</section>`,
-    body: `<main>
-
-<div class="ticker" aria-hidden="true"><div class="ticker-in">${Array(2).fill(`<span>${(config.ticker || []).map((t) => `${esc(t)}<i>/</i>`).join('')}</span>`).join('')}</div></div>
-
-<section id="folge" class="nf"><div class="wrap">
-<p class="kicker" data-reveal><span data-eyebrow>${esc(eyebrow(latest, 0))}</span></p>
-<div class="ep-head${cover ? ' has-cover' : ''}">
-<div class="ep-text">
-<span class="nf-no" aria-hidden="true" data-no>#${esc(latest.no)}</span>
-<h2 class="nf-h" data-hook data-reveal>${esc(latest.hook)}</h2>
-<p class="lede" data-lede data-reveal${latest.subtitle ? '' : ' hidden'}>${esc(latest.subtitle)}</p>
-<p class="sp-link" data-reveal><a data-spotify href="${esc(latest.spotify || L.spotify)}">Auf Spotify hören</a></p>
-</div>
-<div class="cover-wrap" data-reveal><img class="cover" data-cover src="${cover ? `/${cover}` : ''}" alt="Cover von Folge #${esc(latest.no)}" width="600" height="600" loading="lazy"${cover ? '' : ' hidden'}></div>
-</div>
-<div class="player" data-player data-reveal>
-<button class="play" type="button" aria-label="Abspielen">
-<svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>
-<svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg>
-</button>
-<div class="track">
-<div class="now"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="now-t">#${esc(latest.no)} ${esc(latest.hook)}</span></div>
-<input class="bar" type="range" min="0" max="100" step="0.1" value="0" aria-label="Position in der Folge">
-<div class="times"><span data-cur>0:00</span><span data-dur>${clock(latest.duration)}</span></div>
-</div>
-<button class="speed" type="button" aria-label="Wiedergabegeschwindigkeit">1×</button>
-</div>
-<details class="acc ch-acc" open data-chapters-wrap${latest.chapters.length ? '' : ' hidden'}>
-<summary><h3 class="ch-h">Kapitel <span data-ch-count>${latest.chapters.length}</span></h3><span class="acc-i" aria-hidden="true"></span></summary>
-<ol class="chapters" data-chapters>
-${chapterItems(latest)}
-</ol>
-</details>
-</div></section>
-
-<section class="stats dark" aria-label="Zahlen"><div class="wrap">
-<p class="kicker kicker-c" data-reveal>Bis hierhin</p>
-<h2 class="stats-h" data-reveal>Jede Woche. Seit Folge eins.</h2>
-<ul class="stats-l">
-${[
-  // Alles aus dem Feed. Kippen: 4 pro Folge und Kopf, Bier: 2 pro Folge und Kopf, zu zweit. "mind.", weil wir manchmal überziehen.
-  [eps.length, 'Folgen', ''],
-  [Math.round(eps.reduce((s, e) => s + e.duration, 0) / 60), 'Minuten am Tresen', ''],
-  [eps.length * 4 * 2, 'Kippen geraucht', 'mind.'],
-  [eps.length * 2 * 2, 'Bier getrunken', 'mind.'],
-].map(([n, t, pre], i) => `<li data-reveal style="--d:${i}"><span class="pre"${pre ? '' : ' aria-hidden="true"'}>${pre || '&nbsp;'}</span><b data-count="${n}">${n.toLocaleString('de-DE')}</b><span class="lbl">${esc(t)}</span></li>`).join('\n')}
-</ul>
-</div></section>
-
-<section id="folgen" class="tl"><div class="wrap">
-<h2 class="giant" data-reveal>Letzte Folgen</h2>
-<div class="tl-head" aria-hidden="true"><span>#</span><span>Folge</span><span>Datum</span><span>Länge</span><span></span></div>
-<ul class="episodes" data-reveal>
-${list.map((e, i) => `<li data-i="${i}"${i === 0 ? ' class="is-current" hidden' : ''} style="--d:${i}">
-<span class="no">#${esc(e.no)}</span>
-${e.coverFile ? `<img class="th" src="/${esc(e.coverFile)}" alt="" width="56" height="56" loading="lazy">` : '<span class="th"></span>'}
-<div class="txt"><a class="eh eh-link" href="/${slug(e)}">${esc(e.hook)}</a>${e.things ? `<div class="et">${esc(e.things)}</div>` : ''}</div>
-<span class="dt"><span class="no-m">#${esc(e.no)} · </span>${i === 0 ? '<span class="new">Neu</span> ' : ''}${date(e.date)}</span>
-<span class="ln">${mins(e.duration)}</span>
-<button class="go" type="button" data-play="${i}" aria-label="Folge #${esc(e.no)} hören"><span>Hören</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg></button>
-</li>`).join('\n')}
-</ul>
-<p class="more" data-reveal><a class="pill" href="/folgen/">Alle ${eps.length} Folgen <span aria-hidden="true">→</span></a></p>
-</div></section>
-
-<section id="wir" class="wir dark"><div class="wrap">
-<div class="wir-grid">
-<h2 class="giant giant-side" data-reveal>Über <br>uns</h2>
-${(config.about || []).length ? `<div class="about">${config.about.map((t, i) => `<p${i === 0 ? ' class="about-lead"' : ''} data-reveal>${esc(t)}</p>`).join('\n')}</div>` : ''}
-</div>
-${(config.rubriken || []).length ? `<ol class="rubs">
-${config.rubriken.map((r, i) => `<li data-reveal style="--d:${i}"><span class="rub-no" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span><h3>${esc(r.name)}</h3><p>${esc(r.text)}</p></li>`).join('\n')}
-</ol>` : ''}
-${config.hosts.length ? `<div class="hosts">
-${config.hosts.map((h) => `<div><div class="h h-m">${esc(h.name)}</div><p>${esc(h.text)}</p></div>`).join('\n')}
-</div>` : ''}
-${(config.press || []).map((a) => `<article class="press">
-<figure class="press-img" data-reveal><img src="/${esc(a.image)}" alt="${esc(a.imageAlt)}" width="970" height="546" loading="lazy"><figcaption>Foto: ${esc(a.photographer)} / ${esc(a.outlet)}</figcaption></figure>
-<div class="press-txt" data-reveal>
-<p class="press-tag">Presse · ${esc(a.outlet)} · ${esc(a.date)}</p>
-<h3 class="press-h"><a href="${esc(a.url)}">${esc(a.title)}</a></h3>
-<p>${esc(a.intro)}</p>
-<p class="press-by">Text: ${a.authorUrl ? `<a href="${esc(a.authorUrl)}">${esc(a.author)}</a>` : esc(a.author)} · ${esc(a.outletLong)}</p>
-<p class="press-go"><a class="pill pill-light" href="${esc(a.url)}">Artikel lesen auf bnn.de <span aria-hidden="true">→</span></a></p>
-</div>
-</article>`).join('\n')}
-</div></section>
-${(config.faq || []).length ? `
-<section id="faq" class="faqs"><div class="wrap">
-<h2 class="giant" data-reveal>Fragen?</h2>
-<div class="faq">
-${config.faq.map((f, i) => `<details class="acc faq-item" data-reveal style="--d:${i}">
-<summary><span class="faq-n">${String(i + 1).padStart(2, '0')}</span><h3 class="faq-q">${esc(f.q)}</h3><span class="acc-i" aria-hidden="true"></span></summary>
-<div class="faq-a"><p>${f.a}</p></div>
-</details>`).join('\n')}
-</div>
-</div></section>
-<script type="application/ld+json">${JSON.stringify({
-  '@context': 'https://schema.org', '@type': 'FAQPage',
-  mainEntity: config.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a.replace(/<[^>]+>/g, '') } })),
-}).replace(/</g, '\\u003c')}</script>` : ''}
-<script type="application/ld+json">${JSON.stringify(brandData(eps)).replace(/</g, '\\u003c')}</script>
-</main>
-<script type="application/json" id="episodes-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>
-<script src="/player.js?v=${V.js}" defer></script>`,
-  });
-}
-
-// ---------- Folgen-Unterseiten ----------
-// Shownotes aus dem Feed aufräumen: nur einfache Tags, Zeitstempel-Listen raus (stehen schon als Kapitel da).
-function cleanNotes(raw = '') {
+// Shownotes aus dem Feed aufräumen: nur einfache Tags. Raus fliegt, was schon woanders auf der Seite steht:
+// Zeitstempel-Listen (Kapitel), der Untertitel ganz oben und doppelte Links.
+function cleanNotes(raw = '', subtitle = '') {
   if (!raw) return '';
   let h = raw.replace(/<!\[CDATA\[|\]\]>/g, '');
   if (!/<\w/.test(h)) h = decode(h); // manche Feeds liefern das HTML maskiert (&lt;p&gt;)
+  const flat = (t) => decode(t.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
   const paras = h.split(/<\/p>\s*/i).map((p) => p.replace(/<p[^>]*>/gi, '')).filter((p) => p.trim());
   const out = [];
+  const all = flat(h);
   for (const p of (paras.length ? paras : [h])) {
-    const lines = p.split(/<br\s*\/?>|\n/i).map((l) => l.trim()).filter(Boolean);
-    const kept = lines.filter((l) => {
-      const txt = l.replace(/<[^>]+>/g, '').trim();
-      return txt && !/^\d{1,2}:\d{2}(:\d{2})?\s/.test(txt) && !/^Kapitel(übersicht)?:?$/i.test(txt);
+    const kept = p.split(/<br\s*\/?>|\n/i).map((l) => l.trim()).filter((l) => {
+      const t = flat(l);
+      if (!t || /^\d{1,2}:\d{2}(:\d{2})?\s/.test(t) || /^Kapitel(übersicht)?:?$/i.test(t)) return false;
+      if (/^Episode \d+\s*von Vier Kippen Zwei Bier$/i.test(t) || /^#\d+ – .+ – /.test(t)) return false;
+      // Zeile kommt weiter hinten nochmal vor: nur die ausführliche Stelle behalten
+      return all.indexOf(t) === all.lastIndexOf(t) || !/^<a\s[^>]*>[^<]*<\/a>$/.test(l);
     });
     if (!kept.length) continue;
-    const safe = kept.join('<br>')
+    out.push(kept.join('<br>')
       .replace(/<(?!\/?(strong|b|em|i|br|a)\b)[^>]*>/gi, '')
       .replace(/<a\s[^>]*?href="(https?:\/\/[^"]+)"[^>]*>/gi, '<a href="$1" rel="noopener">')
-      .replace(/<a(?![^>]*href)[^>]*>/gi, '');
-    out.push(`<p>${safe}</p>`);
+      .replace(/<a(?![^>]*href)[^>]*>/gi, '')
+      .replace(/\*\*\s*([^*<]+?)\s*\*\*/g, ' <strong>$1</strong> ') // vergessenes Markdown
+      .replace(/ {2,}/g, ' '));
   }
-  return out.join('\n');
+  // Untertitel als erste Zeile: eigener Absatz, oder ganz weg, wenn der Text danach wortgleich anfängt.
+  if (subtitle && out.length) {
+    const [first, ...rest] = out[0].split('<br>');
+    if (flat(first) === subtitle) {
+      if (rest.length) out[0] = rest.join('<br>'); else out.shift();
+      if (!flat(out.join(' ')).includes(subtitle.slice(0, 60))) out.unshift(first);
+    }
+  }
+  return out.map((p) => `<p>${p}</p>`).join('\n');
 }
 const plain = (h = '') => decode(h.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-const slug = (e) => `folge/${e.no}/`;
-const isoDur = (s) => `PT${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}H` : ''}${Math.floor(s % 3600 / 60)}M${s % 60}S`;
-const tickerOf = (items) => `<div class="ticker" aria-hidden="true"><div class="ticker-in">${Array(2).fill(`<span>${items.map((t) => `${esc(t)}<i>/</i>`).join('')}</span>`).join('')}</div></div>`;
-const playIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>';
-
-function playerBlock(e) {
-  return `<div class="player" data-player data-reveal>
-<button class="play" type="button" aria-label="Abspielen">
-<svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>
-<svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg>
-</button>
-<div class="track">
-<div class="now"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="now-t">#${esc(e.no)} ${esc(e.hook)}</span></div>
-<input class="bar" type="range" min="0" max="100" step="0.1" value="0" aria-label="Position in der Folge">
-<div class="times"><span data-cur>0:00</span><span data-dur>${clock(e.duration)}</span></div>
-</div>
-<button class="speed" type="button" aria-label="Wiedergabegeschwindigkeit">1×</button>
-</div>`;
-}
-
-function episodePage(e, i, eps) {
-  const L = config.links;
-  const site = `https://${config.domain}/`;
-  const newer = eps[i - 1], older = eps[i + 1];
-  const notes = cleanNotes(e.notes);
-  const desc = (e.subtitle || plain(e.notes) || `Folge #${e.no} von VIER KIPPEN ZWEI BIER.`).slice(0, 158);
-  const chs = e.chapters.filter((c) => !/^(4K2B\s*)?(intro|outro)\b/i.test(c.title));
-  const tick = chs.length >= 3 ? chs.map((c) => c.title) : (config.ticker || []);
-  const cover = e.coverFile ? `/${e.coverFile}` : '';
-  const data = [{
-    audio: e.audio, duration: e.duration, no: e.no, label: `#${e.no} ${e.hook}`, hook: e.hook,
-    cover, coverAlt: `Cover von Folge #${e.no}`, spotify: e.spotify || L.spotify,
-    chapters: e.chapters.map((c) => ({ start: c.start, t: clock(c.start), title: c.title })),
-  }];
-  const ld = {
-    '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'PodcastEpisode', '@id': `${site}${slug(e)}#episode`, url: `${site}${slug(e)}`,
-        name: `#${e.no} ${e.hook}${e.things ? ` – ${e.things}` : ''}`, episodeNumber: Number(e.no) || undefined,
-        datePublished: e.date.toISOString().slice(0, 10), description: desc, timeRequired: isoDur(e.duration),
-        inLanguage: 'de-DE', ...(cover ? { image: `${site}${e.coverFile}` } : {}),
-        associatedMedia: { '@type': 'MediaObject', contentUrl: e.audio },
-        partOfSeries: { '@type': 'PodcastSeries', '@id': `${site}#podcast`, name: 'VIER KIPPEN ZWEI BIER', url: site },
-        author: (config.people || []).map((name) => ({ '@type': 'Person', name })),
-      },
-      {
-        '@type': 'BreadcrumbList', itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'VIER KIPPEN ZWEI BIER', item: site },
-          { '@type': 'ListItem', position: 2, name: 'Alle Folgen', item: `${site}folgen/` },
-          { '@type': 'ListItem', position: 3, name: `#${e.no} ${e.hook}`, item: `${site}${slug(e)}` },
-        ],
-      },
-    ],
-  };
-  const card = (x, dir) => x ? `<a class="pn-card pn-${dir}" href="/${slug(x)}" data-reveal${dir === 'next' ? ' style="--d:1"' : ''}>
-<span class="pn-dir">${dir === 'prev' ? '← Vorherige Folge' : 'Nächste Folge →'}</span>
-<span class="pn-no" aria-hidden="true">#${esc(x.no)}</span>
-<span class="pn-h">${esc(x.hook)}</span>
-</a>` : `<span class="pn-card pn-empty pn-${dir}"><span class="pn-dir">${dir === 'next' ? 'Nächste Folge' : ''}</span><span class="pn-h">${dir === 'next' ? 'Kommt Donnerstag.' : ''}</span></span>`;
-
-  return layout({
-    title: `#${e.no} ${e.hook}${e.things ? ` – ${e.things}` : ''} | VIER KIPPEN ZWEI BIER`,
-    description: desc,
-    path: slug(e),
-    ogImage: cover ? e.coverFile : '',
-    stage: tick.length ? tickerOf(tick) : '',
-    body: `<main>
-<section id="folge" class="nf ep-top"><div class="wrap">
-<nav class="crumbs" aria-label="Brotkrumen"><a href="/folgen/">Alle Folgen</a><span aria-hidden="true">/</span><span>#${esc(e.no)}</span></nav>
-<p class="kicker">${i === 0 ? 'Neue Folge' : 'Folge'} · #${esc(e.no)} · ${date(e.date)} · ${mins(e.duration)}</p>
-<div class="ep-head${cover ? ' has-cover' : ''}">
-<div class="ep-text">
-<span class="nf-no" aria-hidden="true">#${esc(e.no)}</span>
-<h1 class="nf-h eh-in">${esc(e.hook)}</h1>
-${e.things ? `<p class="lede eh-in">${esc(e.things)}</p>` : ''}
-<div class="eh-cta eh-in">
-<button class="eh-play" type="button" data-play="0"><span class="eh-play-i">${playIcon}</span><span>Jetzt reinhören</span></button>
-<a class="pill" href="${esc(e.spotify || L.spotify)}">Spotify</a>
-<a class="pill" href="${esc(L.apple)}">Apple Podcasts</a>
-</div>
-</div>
-${cover ? `<div class="cover-wrap eh-in"><img class="cover" src="${cover}" alt="Cover von Folge #${esc(e.no)}" width="600" height="600" fetchpriority="high"></div>` : ''}
-</div>
-${playerBlock(e)}
-${e.chapters.length ? `<details class="acc ch-acc" open data-chapters-wrap>
-<summary><h2 class="ch-h">Kapitel <span data-ch-count>${e.chapters.length}</span></h2><span class="acc-i" aria-hidden="true"></span></summary>
-<ol class="chapters" data-chapters>
-${e.chapters.map((c) => `<li><button type="button" data-seek="${c.start}"><span class="t">${clock(c.start)}</span><span class="ct">${esc(c.title)}</span></button></li>`).join('\n')}
-</ol>
-</details>` : ''}
-${notes ? `<div class="notes-wrap">
-<h2 class="notes-h" aria-label="Darum geht's"><span class="nh-a">Darum</span> <span class="nh-b">geht's</span></h2>
-<div class="notes-grid">
-<aside class="ep-facts" data-reveal aria-label="Zur Folge">
-<dl>
-<div><dt>Folge</dt><dd class="ep-facts-no">#${esc(e.no)}</dd></div>
-<div><dt>Erschienen</dt><dd>${date(e.date)}</dd></div>
-<div><dt>Länge</dt><dd>${mins(e.duration)}</dd></div>
-${e.chapters.length ? `<div><dt>Kapitel</dt><dd><a href="#folge">${e.chapters.length}</a></dd></div>` : ''}
-<div><dt>Am Tresen</dt><dd>${esc((config.people || ['Till', 'Fritz']).map((n) => n.split(' ')[0]).join(' & '))}</dd></div>
-<div><dt>Aufgenommen</dt><dd>Venus Bar, Karlsruhe</dd></div>
-</dl>
-<p class="ep-facts-go"><a class="pill" href="${esc(e.spotify || L.spotify)}">Spotify</a><a class="pill" href="${esc(L.apple)}">Apple</a></p>
-</aside>
-<div class="notes" data-reveal style="--d:1">${notes}</div>
-</div>
-</div>` : ''}
-</div></section>
-<nav class="pn dark" aria-label="Weitere Folgen"><div class="wrap">
-<div class="pn-grid">${card(older, 'prev')}${card(newer, 'next')}</div>
-<p class="pn-all" data-reveal><a class="pill pill-light" href="/folgen/">Alle ${eps.length} Folgen <span aria-hidden="true">→</span></a></p>
-</div></nav>
-<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
-</main>
-<script type="application/json" id="episodes-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>
-<script src="/player.js?v=${V.js}" defer></script>`,
-  });
-}
-
-function archivePage(eps) {
-  const total = Math.round(eps.reduce((s, e) => s + e.duration, 0) / 60);
-  const first = eps[eps.length - 1];
-  return layout({
-    title: `Alle Folgen | VIER KIPPEN ZWEI BIER`,
-    description: `Alle ${eps.length} Folgen von VIER KIPPEN ZWEI BIER: Till und Fritz über Rap, Clubkultur und Fußball, aufgenommen in der Venus Bar Karlsruhe.`,
-    path: 'folgen/',
-    stage: `<section class="eh-hero arc-hero"><div class="wrap">
-<p class="kicker">Archiv · seit ${first.date.toLocaleDateString('de-DE', { month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' })}</p>
-<h1 class="giant arc-h">Alle Folgen</h1>
-<p class="arc-sub"><b>${eps.length}</b> Folgen <i>/</i> <b>${total.toLocaleString('de-DE')}</b> Minuten <i>/</i> jeden Donnerstag eine neue</p>
-</div></section>`,
-    body: `<main>
-<section class="tl arc"><div class="wrap">
-<div class="tl-head" aria-hidden="true"><span>#</span><span>Folge</span><span>Datum</span><span>Länge</span><span></span></div>
-<ul class="episodes" data-reveal>
-${eps.map((e, i) => `<li style="--d:${Math.min(i, 12)}">
-<span class="no">#${esc(e.no)}</span>
-${e.coverFile ? `<img class="th" src="/${esc(e.coverFile)}" alt="" width="56" height="56" loading="lazy">` : '<span class="th"></span>'}
-<div class="txt"><a class="eh eh-link" href="/${slug(e)}">${esc(e.hook)}</a>${e.things ? `<div class="et">${esc(e.things)}</div>` : ''}</div>
-<span class="dt"><span class="no-m">#${esc(e.no)} · </span>${i === 0 ? '<span class="new">Neu</span> ' : ''}${date(e.date)}</span>
-<span class="ln">${mins(e.duration)}</span>
-<span class="go go-arrow" aria-hidden="true"><span>Zur Folge</span>→</span>
-</li>`).join('\n')}
-</ul>
-</div></section>
-</main>`,
-  });
-}
+// Kürzt an einer Wortgrenze, damit Google keinen halben Satz mitten im Wort bekommt.
+const cut = (t, n = 155) => (t.length <= n ? t : `${t.slice(0, n).replace(/\s+\S*$/, '').replace(/[,.;:]$/, '')} …`);
 
 // ---------- Bauen ----------
 const xml = await loadFeed();
@@ -533,9 +206,7 @@ if (!eps.length) throw new Error('Keine Folgen im Feed gefunden');
 await rm(OUT, { recursive: true, force: true });
 await mkdir(`${OUT}/fonts`, { recursive: true });
 await cp('src/style.css', `${OUT}/style.css`);
-await cp('src/player.js', `${OUT}/player.js`);
-await cp('src/countdown.js', `${OUT}/countdown.js`);
-await cp('src/motion.js', `${OUT}/motion.js`);
+await cp('src/app.js', `${OUT}/app.js`);
 if (await exists('assets')) await cp('assets', `${OUT}/assets`, { recursive: true });
 hasPhoto = await exists(config.photo);
 // Kleinere Fassungen (venus-800.jpg, venus-1280.jpg) werden genutzt, wenn sie daneben liegen.
@@ -560,38 +231,63 @@ for (const [name, src] of Object.entries(fonts)) {
 const showCover = attr(xml.split(/<item[\s>]/)[0], 'itunes:image', 'href');
 await mkdir(`${OUT}/covers`, { recursive: true });
 const fetched = new Map();
+async function coverBytes(e, url) {
+  if (process.env.COVER_DIR) {
+    for (const x of ['jpg', 'png', 'webp']) if (await exists(`${process.env.COVER_DIR}/${e.no}.${x}`)) return readFile(`${process.env.COVER_DIR}/${e.no}.${x}`);
+    return null;
+  }
+  if (!url || process.env.FEED_FILE) return null;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(res.status);
+  return Buffer.from(await res.arrayBuffer());
+}
 for (const e of eps) {
   const url = e.image || showCover;
-  if (process.env.COVER_FILE) {
-    e.coverFile = 'covers/test.jpg';
-    if (!fetched.size) { await cp(process.env.COVER_FILE, `${OUT}/${e.coverFile}`); fetched.set(1, 1); }
-    continue;
-  }
-  if (!url || process.env.FEED_FILE) continue;
-  if (fetched.has(url)) { e.coverFile = fetched.get(url); continue; }
+  if (fetched.has(url)) { Object.assign(e, fetched.get(url)); continue; }
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(res.status);
-    const ext = /png/.test(res.headers.get('content-type') || url) ? 'png' : 'jpg';
-    const file = `covers/${e.no || fetched.size}.${ext}`;
-    await writeFile(`${OUT}/${file}`, Buffer.from(await res.arrayBuffer()));
-    fetched.set(url, file); e.coverFile = file;
+    const buf = await coverBytes(e, url);
+    if (!buf) continue;
+    const base = `covers/${e.no || `x${fetched.size}`}`;
+    const files = { coverFile: `${base}.jpg`, coverMid: `${base}-720.webp`, coverSmall: `${base}-120.webp` };
+    // Original ist rund 350 KB groß. Für Link-Vorschauen als JPG, auf der Seite zwei kleine Fassungen.
+    await sharp(buf).resize(1200, 1200, { withoutEnlargement: true }).jpeg({ quality: 84, mozjpeg: true }).toFile(`${OUT}/${files.coverFile}`);
+    await sharp(buf).resize(720, 720).webp({ quality: 80 }).toFile(`${OUT}/${files.coverMid}`);
+    await sharp(buf).resize(120, 120).webp({ quality: 78 }).toFile(`${OUT}/${files.coverSmall}`);
+    fetched.set(url, files); Object.assign(e, files);
   } catch (err) { console.warn(`Cover #${e.no} nicht geladen:`, err.message); }
 }
 
-await writeFile(`${OUT}/index.html`, home(eps));
+// Daten für Player und Suche. Wird einmal geladen und gilt auf jeder Seite.
+const real = (c) => !/^(4K2B\s*)?(intro|out?ro|ourto)\b/i.test(c.title);
+const rubCount = {};
+let total = 0;
+for (const e of eps) for (const c of e.chapters) {
+  if (real(c)) total++;
+  const r = rubrik(c.title);
+  if (r) rubCount[r] = (rubCount[r] || 0) + 1;
+}
+await writeFile(`${OUT}/folgen.json`, JSON.stringify(eps.filter((e) => e.no).map((e) => ({
+  no: e.no, h: e.hook, x: e.things || '', s: e.subtitle || '', a: e.audio, d: e.duration, c: e.coverSmall || '',
+  k: e.chapters.map((c) => [c.start, c.title, rubrik(c.title), real(c) ? 1 : 0]),
+}))));
+
+const ctx = { V, hasPhoto };
+await writeFile(`${OUT}/index.html`, home({ eps, ctx, photoSizes, brand: brandData(eps), total, rubCount }));
 for (const [i, e] of eps.entries()) {
   if (!e.no) continue;
+  const notes = cleanNotes(e.notes, e.subtitle);
+  const desc = cut(e.subtitle || plain(notes) || `Folge #${e.no} von VIER KIPPEN ZWEI BIER.`);
   await mkdir(`${OUT}/${slug(e)}`, { recursive: true });
-  await writeFile(`${OUT}/${slug(e)}index.html`, episodePage(e, i, eps));
+  await writeFile(`${OUT}/${slug(e)}index.html`, episodePage({ e, i, eps, ctx, notes, desc }));
 }
 await mkdir(`${OUT}/folgen`, { recursive: true });
-await writeFile(`${OUT}/folgen/index.html`, archivePage(eps));
+await writeFile(`${OUT}/folgen/index.html`, archivePage({ eps, ctx, total, rubCount }));
+await writeFile(`${OUT}/404.html`, notFound({ eps, ctx }));
 for (const p of ['impressum', 'datenschutz']) {
   const src = await readFile(`pages/${p}.html`, 'utf8');
   const title = src.match(/<h1>(.*?)<\/h1>/)?.[1] || p;
   await mkdir(`${OUT}/${p}`, { recursive: true });
-  await writeFile(`${OUT}/${p}/index.html`, layout({ title: `${title} | VIER KIPPEN ZWEI BIER`, description: title, path: `${p}/`, body: `<main class="wrap page">${src}</main>` }));
+  await writeFile(`${OUT}/${p}/index.html`, layout({ ...ctx, eps, title: `${title} | VIER KIPPEN ZWEI BIER`, description: `${title} von VIER KIPPEN ZWEI BIER, dem Podcast von Till und Fritz.`, path: `${p}/`, body: `<main id="inhalt" class="wrap page">${src}</main>` }));
 }
 await cp('assets/icons/favicon.ico', `${OUT}/favicon.ico`);
 await writeFile(`${OUT}/CNAME`, `${config.domain}\n`);
@@ -601,12 +297,12 @@ const pages = [
   { loc: '', lastmod: day(eps[0].date) },
   { loc: 'folgen/', lastmod: day(eps[0].date) },
   ...eps.filter((e) => e.no).map((e) => ({ loc: slug(e), lastmod: day(e.date) })),
-  { loc: 'impressum/', lastmod: day(new Date()) },
-  { loc: 'datenschutz/', lastmod: day(new Date()) },
+  { loc: 'impressum/' },
+  { loc: 'datenschutz/' },
 ];
 await writeFile(`${OUT}/sitemap.xml`, `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${pages.map((p) => `<url><loc>https://${config.domain}/${p.loc}</loc><lastmod>${p.lastmod}</lastmod></url>`).join('\n')}
+${pages.map((p) => `<url><loc>https://${config.domain}/${p.loc}</loc>${p.lastmod ? `<lastmod>${p.lastmod}</lastmod>` : ''}</url>`).join('\n')}
 </urlset>
 `);
 await writeFile(`${OUT}/robots.txt`, `User-agent: *\nAllow: /\n\nSitemap: https://${config.domain}/sitemap.xml\n`);
